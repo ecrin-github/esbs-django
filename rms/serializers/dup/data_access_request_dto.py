@@ -2,18 +2,22 @@ from rest_framework import serializers
 
 from rms.models.dup.data_access_request import DataAccessRequest
 from users.models.users import Users
-from general.serializers.organisations_dto import OrganisationsInputSerializer, OrganisationsOutputSerializer
+from general.serializers.organisations_dto import (
+    OrganisationsInputSerializer,
+    OrganisationsOutputSerializer,
+)
 from mdm.serializers.study.studies_dto import StudiesLimitedOutputSerializer
 from users.serializers.users_dto import UsersSerializer, UsersLimitedSerializer
 
 
 class DataAccessRequestInputSerializer(serializers.ModelSerializer):
     additional_secondary_users = serializers.PrimaryKeyRelatedField(
-        many=True, queryset=Users.objects.all(), required=False, allow_null=True)
+        many=True, queryset=Users.objects.all(), required=False, allow_null=True
+    )
 
     class Meta:
         model = DataAccessRequest
-        fields = '__all__'
+        fields = "__all__"
 
 
 class DataAccessRequestOutputSerializer(serializers.ModelSerializer):
@@ -24,4 +28,4 @@ class DataAccessRequestOutputSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = DataAccessRequest
-        fields = '__all__'
+        fields = "__all__"
