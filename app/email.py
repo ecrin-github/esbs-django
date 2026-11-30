@@ -1,4 +1,3 @@
-# services/email.py
 from django.core.exceptions import ValidationError
 import base64
 import html
