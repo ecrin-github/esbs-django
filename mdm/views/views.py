@@ -26,49 +26,9 @@ from rms.serializers.dtp.dtps_dto import DataTransferProcessesOutputSerializer
 from rms.serializers.dup.dups_dto import DataUseProcessesOutputSerializer
 
 
-class MdrStudiesData(APIView):
-    authentication_classes = [SessionAuthentication, BasicAuthentication, TokenAuthentication, OIDCAuthentication]
-    permission_classes = [permissions.IsAuthenticated]
-
-    def get(self, request):
-        reg_id = self.request.query_params.get('regId')
-        sd_sid = self.request.query_params.get('sdSid')
-
-        if reg_id is None:
-            return Response({'error': "regId param is missing"})
-        if sd_sid is None:
-            return Response({'error': "sdSid param is missing"})
-
-        trial_registry_check = TrialRegistries.objects.filter(id=reg_id)
-        if not trial_registry_check.exists():
-            return Response({'error': "Trial registry does not exist"})
-
-        trial_registry = TrialRegistries.objects.get(id=reg_id)
-        records = get_data_from_table('rms', 'lup', 'trial_registries')
-
-        trial_registry_id = None
-
-        for record in records:
-            if record[1] == trial_registry.name:
-                trial_registry_id = record[0]
-                break
-
-        if trial_registry_id is None:
-            return Response({'error': "Trial registry does not exist in the MDR database"})
-
-        # TODO
-        res = requests.get(
-            f"https://api.ecrin-rms.org/api/studies/mdr/{trial_registry_id}/{sd_sid}/data",
-            headers={'Authorization': request.META['HTTP_AUTHORIZATION']}
-        )
-        json_res = json.loads(res.text)
-
-        return Response(json_res)
-
-
 class MdrStudies(APIView):
     authentication_classes = [SessionAuthentication, BasicAuthentication, TokenAuthentication, OIDCAuthentication]
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.AllowAny]
 
     def get(self, request):
         reg_id = self.request.query_params.get('regId')
@@ -79,30 +39,80 @@ class MdrStudies(APIView):
         if sd_sid is None:
             return Response({'error': "sdSid param is missing"})
 
-        trial_registry_check = TrialRegistries.objects.filter(id=reg_id)
-        if not trial_registry_check.exists():
+        # TODO check from database for reg_ids
+        if int(reg_id) not in REG_IDS:
             return Response({'error': "Trial registry does not exist"})
 
-        trial_registry = TrialRegistries.objects.get(id=reg_id)
-        records = get_data_from_table('rms', 'lup', 'trial_registries')
-
-        trial_registry_id = None
-
-        for record in records:
-            if record[1] == trial_registry.name:
-                trial_registry_id = record[0]
-                break
-
-        if trial_registry_id is None:
-            return Response({'error': "Trial registry does not exist in the MDR database"})
-
         res = requests.get(
-            f"https://api.ecrin-rms.org/api/studies/mdr/{trial_registry_id}/{sd_sid}",
-            headers={'Authorization': request.META['HTTP_AUTHORIZATION']}
+            f"https://newmdr.ecrin.org/api/Study/MDRId/{reg_id}/{sd_sid}",
         )
-        json_res = json.loads(res.text)
+        study_id = res.text
 
-        return Response(json_res)
+        if study_id == "0" or study_id is None:
+            return Response({'error': "Study does not exist"})
+
+        study_details = requests.get(f"https://newmdr.ecrin.org/api/Study/StudyDetails/{study_id}")
+        json_res = json.loads(study_details.text)
+
+        study_type = None
+        if 'study_type' in json_res:
+            if json_res['study_type'] is not None:
+                study_type_check = StudyTypes.objects.filter(name=json_res['study_type']['name'])
+                if study_type_check.exists():
+                    study_type = StudyTypes.objects.get(name=json_res['study_type']['name'])
+
+        study_status = None
+        if 'study_status' in json_res:
+            if json_res['study_status'] is not None:
+                study_status_check = StudyStatuses.objects.filter(name=json_res['study_status']['name'])
+                if study_status_check.exists():
+                    study_status = StudyStatuses.objects.get(name=json_res['study_status']['name'])
+
+        study_gender_elig = None
+        if 'study_gender_elig' in json_res:
+            if json_res['study_gender_elig'] is not None:
+                study_gender_elig_check = GenderEligibilityTypes.objects.filter(name=json_res['study_gender_elig']['name'])
+                if study_gender_elig_check.exists():
+                    study_gender_elig = GenderEligibilityTypes.objects.get(name=json_res['study_gender_elig']['name'])
+
+        min_age_unit = None
+        min_age_value = None
+        if 'min_age' in json_res:
+            if json_res['min_age'] is not None:
+                min_age_unit_check = TimeUnits.objects.filter(name=json_res['min_age']['unit_name'])
+                if min_age_unit_check.exists():
+                    min_age_unit = TimeUnits.objects.get(name=json_res['min_age']['unit_name'])
+                    min_age_value = int(json_res['min_age']['value'])
+
+        max_age_unit = None
+        max_age_value = None
+        if 'max_age' in json_res:
+            if json_res['max_age'] is not None:
+                max_age_unit_check = TimeUnits.objects.filter(name=json_res['max_age']['unit_name'])
+                if max_age_unit_check.exists():
+                    max_age_unit = TimeUnits.objects.get(name=json_res['max_age']['unit_name'])
+                    max_age_value = int(json_res['max_age']['value'])
+
+        study = Studies(
+            display_title=json_res['display_title'] if 'display_title' in json_res else 'Blank title',
+            brief_description=json_res['brief_description'] if 'brief_description' in json_res else None,
+            data_sharing_statement=json_res['data_sharing_statement'] if 'data_sharing_statement' in json_res else None,
+            study_start_year=json_res['study_start_year'] if 'study_start_year' in json_res else None,
+            study_start_month=json_res['study_start_month'] if 'study_start_month' in json_res else None,
+            study_type=study_type,
+            study_status=study_status,
+            study_enrollment=json_res['study_enrollment'] if 'study_enrollment' in json_res else None,
+            study_gender_elig=study_gender_elig,
+            min_age=min_age_value,
+            min_age_unit=min_age_unit,
+            max_age=max_age_value,
+            max_age_unit=max_age_unit,
+        )
+        study.save()
+
+        serializer = StudiesLimitedOutputSerializer(study, many=False)
+
+        return Response(serializer.data)
 
 
 class MdrDataObjects(APIView):
@@ -515,120 +525,120 @@ class DupStudiesObjectsInvolvements(APIView):
 #         return Response(data)
 
 
-class NewMdrStudies(APIView):
-    authentication_classes = [SessionAuthentication, BasicAuthentication, TokenAuthentication, OIDCAuthentication]
-    permission_classes = [permissions.IsAuthenticated]
+# class NewMdrStudies(APIView):
+#     authentication_classes = [SessionAuthentication, BasicAuthentication, TokenAuthentication, OIDCAuthentication]
+#     permission_classes = [permissions.IsAuthenticated]
 
-    def get(self, request):
-        reg_id = self.request.query_params.get('regId')
-        sd_sid = self.request.query_params.get('sdSid')
+#     def get(self, request):
+#         reg_id = self.request.query_params.get('regId')
+#         sd_sid = self.request.query_params.get('sdSid')
 
-        if reg_id is None:
-            return Response({'error': "regId param is missing"})
-        if sd_sid is None:
-            return Response({'error': "sdSid param is missing"})
+#         if reg_id is None:
+#             return Response({'error': "regId param is missing"})
+#         if sd_sid is None:
+#             return Response({'error': "sdSid param is missing"})
 
-        REG_IDS = [
-            100116,
-            100117,
-            100118,
-            100119,
-            100120,
-            100121,
-            100122,
-            100123,
-            100124,
-            100125,
-            100126,
-            100127,
-            100128,
-            100129,
-            100130,
-            100131,
-            100132,
-            100135,
-            101405,
-            101900,
-            101901,
-            101940,
-            101989,
-            109108,
-            110426
-        ]
+#         REG_IDS = [
+#             100116,
+#             100117,
+#             100118,
+#             100119,
+#             100120,
+#             100121,
+#             100122,
+#             100123,
+#             100124,
+#             100125,
+#             100126,
+#             100127,
+#             100128,
+#             100129,
+#             100130,
+#             100131,
+#             100132,
+#             100135,
+#             101405,
+#             101900,
+#             101901,
+#             101940,
+#             101989,
+#             109108,
+#             110426
+#         ]
 
-        if int(reg_id) not in REG_IDS:
-            return Response({'error': "Trial registry does not exist"})
+#         if int(reg_id) not in REG_IDS:
+#             return Response({'error': "Trial registry does not exist"})
 
-        res = requests.get(
-            f"https://newmdr.ecrin.org/api/Study/MDRId/{reg_id}/{sd_sid}",
-        )
-        study_id = res.text
+#         res = requests.get(
+#             f"https://newmdr.ecrin.org/api/Study/MDRId/{reg_id}/{sd_sid}",
+#         )
+#         study_id = res.text
 
-        if study_id == "0" or study_id is None:
-            return Response({'error': "Study does not exist"})
+#         if study_id == "0" or study_id is None:
+#             return Response({'error': "Study does not exist"})
 
-        study_details = requests.get(f"https://newmdr.ecrin.org/api/Study/StudyDetails/{study_id}")
-        json_res = json.loads(study_details.text)
+#         study_details = requests.get(f"https://newmdr.ecrin.org/api/Study/StudyDetails/{study_id}")
+#         json_res = json.loads(study_details.text)
 
-        study_type = None
-        if 'study_type' in json_res:
-            if json_res['study_type'] is not None:
-                study_type_check = StudyTypes.objects.filter(name=json_res['study_type']['name'])
-                if study_type_check.exists():
-                    study_type = StudyTypes.objects.get(name=json_res['study_type']['name'])
+#         study_type = None
+#         if 'study_type' in json_res:
+#             if json_res['study_type'] is not None:
+#                 study_type_check = StudyTypes.objects.filter(name=json_res['study_type']['name'])
+#                 if study_type_check.exists():
+#                     study_type = StudyTypes.objects.get(name=json_res['study_type']['name'])
 
-        study_status = None
-        if 'study_status' in json_res:
-            if json_res['study_status'] is not None:
-                study_status_check = StudyStatuses.objects.filter(name=json_res['study_status']['name'])
-                if study_status_check.exists():
-                    study_status = StudyStatuses.objects.get(name=json_res['study_status']['name'])
+#         study_status = None
+#         if 'study_status' in json_res:
+#             if json_res['study_status'] is not None:
+#                 study_status_check = StudyStatuses.objects.filter(name=json_res['study_status']['name'])
+#                 if study_status_check.exists():
+#                     study_status = StudyStatuses.objects.get(name=json_res['study_status']['name'])
 
-        study_gender_elig = None
-        if 'study_gender_elig' in json_res:
-            if json_res['study_gender_elig'] is not None:
-                study_gender_elig_check = GenderEligibilityTypes.objects.filter(name=json_res['study_gender_elig']['name'])
-                if study_gender_elig_check.exists():
-                    study_gender_elig = GenderEligibilityTypes.objects.get(name=json_res['study_gender_elig']['name'])
+#         study_gender_elig = None
+#         if 'study_gender_elig' in json_res:
+#             if json_res['study_gender_elig'] is not None:
+#                 study_gender_elig_check = GenderEligibilityTypes.objects.filter(name=json_res['study_gender_elig']['name'])
+#                 if study_gender_elig_check.exists():
+#                     study_gender_elig = GenderEligibilityTypes.objects.get(name=json_res['study_gender_elig']['name'])
 
-        min_age_unit = None
-        min_age_value = None
-        if 'min_age' in json_res:
-            if json_res['min_age'] is not None:
-                min_age_unit_check = TimeUnits.objects.filter(name=json_res['min_age']['unit_name'])
-                if min_age_unit_check.exists():
-                    min_age_unit = TimeUnits.objects.get(name=json_res['min_age']['unit_name'])
-                    min_age_value = int(json_res['min_age']['value'])
+#         min_age_unit = None
+#         min_age_value = None
+#         if 'min_age' in json_res:
+#             if json_res['min_age'] is not None:
+#                 min_age_unit_check = TimeUnits.objects.filter(name=json_res['min_age']['unit_name'])
+#                 if min_age_unit_check.exists():
+#                     min_age_unit = TimeUnits.objects.get(name=json_res['min_age']['unit_name'])
+#                     min_age_value = int(json_res['min_age']['value'])
 
-        max_age_unit = None
-        max_age_value = None
-        if 'max_age' in json_res:
-            if json_res['max_age'] is not None:
-                max_age_unit_check = TimeUnits.objects.filter(name=json_res['max_age']['unit_name'])
-                if max_age_unit_check.exists():
-                    max_age_unit = TimeUnits.objects.get(name=json_res['max_age']['unit_name'])
-                    max_age_value = int(json_res['max_age']['value'])
+#         max_age_unit = None
+#         max_age_value = None
+#         if 'max_age' in json_res:
+#             if json_res['max_age'] is not None:
+#                 max_age_unit_check = TimeUnits.objects.filter(name=json_res['max_age']['unit_name'])
+#                 if max_age_unit_check.exists():
+#                     max_age_unit = TimeUnits.objects.get(name=json_res['max_age']['unit_name'])
+#                     max_age_value = int(json_res['max_age']['value'])
 
-        study = Studies(
-            display_title=json_res['display_title'] if 'display_title' in json_res else 'Blank title',
-            brief_description=json_res['brief_description'] if 'brief_description' in json_res else None,
-            data_sharing_statement=json_res['data_sharing_statement'] if 'data_sharing_statement' in json_res else None,
-            study_start_year=json_res['study_start_year'] if 'study_start_year' in json_res else None,
-            study_start_month=json_res['study_start_month'] if 'study_start_month' in json_res else None,
-            study_type=study_type,
-            study_status=study_status,
-            study_enrollment=json_res['study_enrollment'] if 'study_enrollment' in json_res else None,
-            study_gender_elig=study_gender_elig,
-            min_age=min_age_value,
-            min_age_unit=min_age_unit,
-            max_age=max_age_value,
-            max_age_unit=max_age_unit,
-        )
-        study.save()
+#         study = Studies(
+#             display_title=json_res['display_title'] if 'display_title' in json_res else 'Blank title',
+#             brief_description=json_res['brief_description'] if 'brief_description' in json_res else None,
+#             data_sharing_statement=json_res['data_sharing_statement'] if 'data_sharing_statement' in json_res else None,
+#             study_start_year=json_res['study_start_year'] if 'study_start_year' in json_res else None,
+#             study_start_month=json_res['study_start_month'] if 'study_start_month' in json_res else None,
+#             study_type=study_type,
+#             study_status=study_status,
+#             study_enrollment=json_res['study_enrollment'] if 'study_enrollment' in json_res else None,
+#             study_gender_elig=study_gender_elig,
+#             min_age=min_age_value,
+#             min_age_unit=min_age_unit,
+#             max_age=max_age_value,
+#             max_age_unit=max_age_unit,
+#         )
+#         study.save()
 
-        serializer = StudiesOutputSerializer(study, many=False)
+#         serializer = StudiesOutputSerializer(study, many=False)
 
-        return Response(serializer.data)
+#         return Response(serializer.data)
 
 
 class StudiesByTitle(APIView):
