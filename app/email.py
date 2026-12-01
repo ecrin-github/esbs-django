@@ -43,9 +43,9 @@ def get_default_body(request_data) -> str:
 
 def send_contact_email(request_data, body, cc_emails=None, request_files=None):
     app = msal.ConfidentialClientApplication(
-        AZURE_CLIENT_ID,
-        authority=f"https://login.microsoftonline.com/{AZURE_TENANT_ID}",
-        client_credential=AZURE_CLIENT_SECRET,
+        ENTRA_CLIENT_ID,
+        authority=f"https://login.microsoftonline.com/{ENTRA_TENANT_ID}",
+        client_credential=ENTRA_CLIENT_SECRET,
     )
 
     result = app.acquire_token_for_client(
