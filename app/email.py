@@ -66,8 +66,8 @@ def send_contact_email(request_data, body, cc_emails=None, request_files=None):
                 "contentType": "HTML",
                 "content": body,
             },
-            "from": {"emailAddress": {"address": CONTACT_FROM_ADDRESS}},
-            "toRecipients": [{"emailAddress": {"address": CONTACT_TO_ADDRESS}}],
+            "from": {"emailAddress": {"address": CONTACT_FROM_EMAIL}},
+            "toRecipients": [{"emailAddress": {"address": CONTACT_TO_EMAIL}}],
             "replyTo": [{"emailAddress": {"address": email}} for email in cc_emails],
             "ccRecipients": [
                 {"emailAddress": {"address": email}} for email in cc_emails
@@ -89,7 +89,7 @@ def send_contact_email(request_data, body, cc_emails=None, request_files=None):
     ]
 
     response = requests.post(
-        f"https://graph.microsoft.com/v1.0/users/{CONTACT_FROM_ADDRESS}/sendMail",
+        f"https://graph.microsoft.com/v1.0/users/{CONTACT_FROM_EMAIL}/sendMail",
         headers={
             "Authorization": f"Bearer {result['access_token']}",
             "Content-Type": "application/json",
